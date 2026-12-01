@@ -10475,8 +10475,8 @@ body:has([data-diagram-popout]) .ib-ask-layer { z-index: 55; }
   [data-diff-display-popup][data-pn-compact-diff-options] { max-height: var(--available-height, 80vh); }
   /* A phone's bar: one row, every control one height. Each keeps a 44 px target over the row's own height. */
   .pn-inbox .ib-review.ib-rv-walk .ib-vhead { gap: 6px; padding-inline: 4px 6px; }
-  .pn-inbox .ib-rv-walk .ib-vhead :is(.ib-back, .ib-iconbtn, .ib-btn.ib-sm, .ib-rj-btn, .ib-rv-decide button) { position: relative; height: 36px; min-height: 0; }
-  .pn-inbox .ib-rv-walk .ib-vhead :is(.ib-back, .ib-iconbtn, .ib-btn.ib-sm, .ib-rj-btn, .ib-rv-decide button)::after { content: ''; position: absolute; inset: -4px 0; }
+  .pn-inbox .ib-rv-walk .ib-vhead :is(.ib-back, .ib-iconbtn, .ib-btn.ib-sm, .ib-rj-btn, .ib-rv-decide :is([data-decision-primary], [data-decision-caret])) { position: relative; height: 36px; min-height: 0; }
+  .pn-inbox .ib-rv-walk .ib-vhead :is(.ib-back, .ib-iconbtn, .ib-btn.ib-sm, .ib-rj-btn, .ib-rv-decide :is([data-decision-primary], [data-decision-caret]))::after { content: ''; position: absolute; inset: -4px 0; }
   .pn-inbox .ib-rv-walk .ib-vhead .ib-iconbtn { width: 36px; }
   .pn-inbox .ib-rv-walk .ib-vhead .ib-vcomments { min-width: 0; padding-inline: 10px; }
   .pn-inbox .ib-rv-walk .ib-vhead > .ib-rj-btn { flex: 1 1 0; max-width: none; background: var(--ib-hover-s, var(--muted)); }
@@ -11380,7 +11380,10 @@ body:has([data-diagram-popout]) .ib-ask-layer { z-index: 55; }
 .ib-powerup { display: inline-flex; flex: none; align-items: center; }
 /* Every control in the bar and the phone's row one height. */
 .ib-prreview { --ib-prp-h: 28px; }
-.pn-inbox .ib-prreview .ib-vhead .ib-rv-decide button { height: var(--ib-prp-h); }
+/* The bar's own buttons only: DecisionControl's menu and composer render inside .ib-rv-decide too, and their rows keep
+   their own height. */
+.pn-inbox .ib-prreview .ib-vhead .ib-rv-decide > button,
+.pn-inbox .ib-prreview .ib-vhead .ib-rv-decide button:where([data-decision-primary], [data-decision-caret]) { height: var(--ib-prp-h); }
 @media (max-width: 767px), (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) {
   .ib-prreview { --ib-prp-h: 30px; }
   .pn-inbox .ib-prreview :is(.ib-vhead, .ib-prp-row2) :is(.ib-iconbtn, .ib-back) { position: relative; min-width: 30px; }
