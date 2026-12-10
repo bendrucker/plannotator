@@ -10,6 +10,7 @@ import { CLOUD_MEDIA_NOT_SENT, cloudMediaNotSent, isCloudMediaSender, inboxMessa
 import type { RefObject } from 'react';
 import type { MessageBodyProps } from './types';
 import { inboxEmbedUrl } from '../../data/actions/embed';
+import { inboxViewHost } from '../../data/actions/view';
 import type { OpenFileRefRef } from './useFileRefs';
 import { mediaOpenTarget, syncMediaOpen } from './mediaOpen';
 
@@ -35,7 +36,7 @@ export function useBodyImages({
   const imageBaseDir = imageBase ?? inboxMessageImageBase(message.id);
   // ```html fences draw as live, sandboxed pages, ```svg as images (approval "inbox-inline-html").
   const embedAuthor = message.author.kind === 'agent' ? agentName(message.author) : undefined;
-  const htmlEmbeds = useMemo<HtmlEmbedHost>(() => ({ frameUrl: inboxEmbedUrl, author: embedAuthor }), [embedAuthor]);
+  const htmlEmbeds = useMemo<HtmlEmbedHost>(() => ({ frameUrl: inboxEmbedUrl, author: embedAuthor, view: inboxViewHost(message.id) }), [embedAuthor, message.id]);
   // A captured picture wider than a message draws it is loaded as a smaller copy (`?w=`), laid out at its own
   // width: the browser decodes the copy, not a 3840-wide screenshot (a heavy thread's tab died of them). A click
   // still opens the original in the viewer.

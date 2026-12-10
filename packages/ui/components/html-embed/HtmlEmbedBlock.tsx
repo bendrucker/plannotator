@@ -34,7 +34,9 @@ import {
   EMBED_THEME_TOKENS,
   embedFragment,
   embedIdFromUrl,
+  embedDataMessage,
   embedThemeMessage,
+  embedViewSources,
   readEmbedMessage,
   type EmbedMode,
   type EmbedTheme,
@@ -58,6 +60,8 @@ export interface HtmlEmbedHost {
   frameUrl(html: string): Promise<string | null>;
   /** Who wrote the page ("Claude Code"), for the caption's hover text. */
   author?: string;
+  /** Prototype (views): where a view's send goes, and its live data. A block is a view only with this and the page's declaration. */
+  view?: HtmlEmbedView;
   /**
    * Opt-in: comments on the page's elements, in place (the pen in the
    * caption). Absent: no pen and no second document, the block as before.
@@ -167,7 +171,7 @@ export function openEmbedLink(frame: HTMLIFrameElement, url: string): void {
  */
 export function useEmbedMessages(
   frameOf: () => HTMLIFrameElement | null,
-  handlers: { onHeight?: (height: number) => void; onEscape: (frame: HTMLIFrameElement | null) => void; onReady?: () => void },
+  handlers: { onHeight?: (height: number) => void; onEscape: (frame: HTMLIFrameElement | null) => void; onReady?: () => void; onSend?: (frame: HTMLIFrameElement, sent: { text: string; data: unknown; files: File[] }) => void },
 ): void {
   const frameOfRef = useRef(frameOf);
   frameOfRef.current = frameOf;
@@ -187,11 +191,24 @@ export function useEmbedMessages(
       }
       if (message.kind === 'height') handlersRef.current.onHeight?.(message.height);
       else if (message.kind === 'link') openEmbedLink(frame, message.url);
+      else if (message.kind === 'send') handlersRef.current.onSend?.(frame, message);
       else handlersRef.current.onEscape(frame);
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
+}
+
+/** A host's side of a view: a send the person made in it, and the data the agent keeps for it. */
+export interface HtmlEmbedView {
+  send(sent: { text: string; data: unknown; files: File[] }): Promise<void>;
+  subscribe(onData: (data: unknown) => void): () => void;
+}
+
+/** A view's send goes only while the person is using its frame: the link rule (focus, and the window's activation). */
+export function viewSendAllowed(frame: HTMLIFrameElement): boolean {
+  const activation = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
+  return document.activeElement === frame && activation?.isActive !== false;
 }
 
 /** One embed frame and its messages. `onLoaded` runs on its load. */
@@ -205,7 +222,9 @@ function EmbedFrame({
   onEscape,
   onLoaded,
   onReady,
+  view,
 }: {
+  view?: HtmlEmbedView;
   url: string;
   theme: EmbedTheme;
   mode: EmbedMode;
@@ -222,7 +241,26 @@ function EmbedFrame({
   const [src] = useState(() => url + embedFragment(theme, mode));
   const handlers = useRef({ onLoaded });
   handlers.current = { onLoaded };
-  useEmbedMessages(() => ref.current, { onHeight, onEscape, onReady });
+  const [ready, setReady] = useState(false);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const onSend = useCallback((frame: HTMLIFrameElement, sent: { text: string; data: unknown; files: File[] }) => {
+    if (!viewRef.current || !viewSendAllowed(frame)) return;
+    void viewRef.current.send(sent).catch(() => {});
+  }, []);
+  useEmbedMessages(() => ref.current, {
+    onHeight,
+    onEscape,
+    onReady: () => {
+      setReady(true);
+      onReady?.();
+    },
+    onSend,
+  });
+  useEffect(() => {
+    if (!view || !ready) return;
+    return view.subscribe((data) => ref.current?.contentWindow?.postMessage(embedDataMessage(data), '*'));
+  }, [view, ready]);
 
   useEffect(() => {
     if (loaded.current) ref.current?.contentWindow?.postMessage(embedThemeMessage(theme), '*');
@@ -279,6 +317,8 @@ export function HtmlEmbedBlock({ block, host, open, commentsReadOnly = false }: 
   // The host is read when a page is asked for: a new host object (a re-render) never reloads the page.
   const hostRef = useRef(host);
   hostRef.current = host;
+  // Prototype (views): a page with the plannotator-view meta tag, in a host that takes views.
+  const view = useMemo(() => (host.view && embedViewSources(block.content) ? host.view : undefined), [host.view, block.content]);
 
   // Comments in place (`host.annotate`). The block's own comments are the ones that name its place; they are
   // drawn only when they were made on this source (the embed id, known once the page's URL is).
@@ -545,6 +585,7 @@ export function HtmlEmbedBlock({ block, host, open, commentsReadOnly = false }: 
                 onEscape={escapePage}
                 onLoaded={loaded}
                 onReady={ready}
+                view={view}
               />
             ) : (
               <div aria-hidden="true" style={{ height: height ?? EMBED_FIRST_HEIGHT }} />
@@ -652,7 +693,7 @@ export function HtmlEmbedBlock({ block, host, open, commentsReadOnly = false }: 
         >
           <div className="flex h-9 shrink-0 items-center border-b border-border pl-4 pr-12 text-xs font-medium text-foreground">{title}</div>
           <div className="min-h-0 flex-1">
-            <EmbedFrame url={url} theme={theme} mode="full" title={title} onEscape={() => setFull(false)} />
+            <EmbedFrame url={url} theme={theme} mode="full" title={title} onEscape={() => setFull(false)} view={view} />
           </div>
         </PopoutDialog>
       )}

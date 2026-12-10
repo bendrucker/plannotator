@@ -38,7 +38,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { buildEmbedDocument, EMBED_ANNOTATABLE_MAX_BYTES, EMBED_ID, EMBED_MAX_BYTES, EMBED_RESPONSE_CSP } from "@plannotator/core/html-embed";
+import { buildEmbedDocument, EMBED_ANNOTATABLE_MAX_BYTES, EMBED_ID, EMBED_MAX_BYTES, EMBED_RESPONSE_CSP, embedViewResponseCsp, embedViewSources } from "@plannotator/core/html-embed";
 import { NO_FRAME_ANCESTORS, withFrameAncestors } from "./inbox-framing";
 import { createInboxPages } from "./inbox-pages";
 
@@ -49,10 +49,10 @@ const EMBED_PAGE_PATH = /^\/api\/inbox\/embed-pages\/([^/]+)$/;
 const EMBED_PATH = /^\/api\/inbox\/embeds\/([^/]+)$/;
 
 /** An embed document's headers; `framers`: the app origins that may frame the window (inbox-framing.ts). */
-export function inboxEmbedHeaders(framers: readonly string[] = NO_FRAME_ANCESTORS): Record<string, string> {
+export function inboxEmbedHeaders(framers: readonly string[] = NO_FRAME_ANCESTORS, viewSources: readonly string[] | null = null): Record<string, string> {
   return {
     "Content-Type": "text/html; charset=utf-8",
-    "Content-Security-Policy": withFrameAncestors(EMBED_RESPONSE_CSP, framers),
+    "Content-Security-Policy": withFrameAncestors(viewSources ? embedViewResponseCsp(viewSources) : EMBED_RESPONSE_CSP, framers),
     "X-Content-Type-Options": "nosniff",
     // No Referer on the page's requests.
     "Referrer-Policy": "no-referrer",
@@ -77,6 +77,7 @@ export function createInboxEmbeds(options: {
   const maxBytes = options.maxBytes ?? 64 * 1024 * 1024;
   /** id → built document, oldest first (a hit moves to the end). */
   const pages = new Map<string, string>();
+  const views = new Map<string, string[]>();
   let bytes = 0;
 
   const keep = (html: string): string => {
@@ -89,11 +90,14 @@ export function createInboxEmbeds(options: {
     }
     const page = buildEmbedDocument(html);
     pages.set(id, page);
+    const sources = embedViewSources(html);
+    if (sources) views.set(id, sources);
     bytes += Buffer.byteLength(page);
     for (const [oldId, old] of pages) {
       if (pages.size <= maxEntries && bytes <= maxBytes) break;
       if (oldId === id) break;
       pages.delete(oldId);
+      views.delete(oldId);
       bytes -= Buffer.byteLength(old);
     }
     return id;
@@ -110,7 +114,7 @@ export function createInboxEmbeds(options: {
         return json({ error: `html: at most ${EMBED_MAX_BYTES} bytes.`, code: "embed_too_large" }, 413);
       }
       const id = keep(body.html);
-      return json({ id, url: `${INBOX_EMBEDS_PATH}/${id}` });
+      return json({ id, url: `${INBOX_EMBEDS_PATH}/${id}`, view: views.has(id) });
     }
     const match = EMBED_PATH.exec(url.pathname);
     if (!match) return null;
@@ -118,7 +122,7 @@ export function createInboxEmbeds(options: {
     const id = match[1]!;
     const page = EMBED_ID.test(id) ? pages.get(id) : undefined;
     if (page === undefined) return json({ error: "No such embed.", code: "not_found" }, 404);
-    return new Response(req.method === "HEAD" ? null : page, { headers: inboxEmbedHeaders(framers) });
+    return new Response(req.method === "HEAD" ? null : page, { headers: inboxEmbedHeaders(framers, views.get(id) ?? null) });
   };
 
   return { route, size: () => pages.size };

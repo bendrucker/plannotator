@@ -57,6 +57,50 @@ export const EMBED_RESPONSE_CSP = [
   "frame-ancestors 'self'",
 ].join("; ");
 
+/**
+ * Prototype (views): a page that declares `<meta name="plannotator-view" content="https://cdn.example …">` is a
+ * view. It gets the bridge (`plannotator.send`, `plannotator.onData`) and a locked policy: no fetch, frame or
+ * connection anywhere, and scripts, styles, fonts and images only inline or from the hosts it declares.
+ */
+const VIEW_META = /<meta\s+[^>]*name\s*=\s*["']plannotator-view["'][^>]*>/i;
+const VIEW_CONTENT = /content\s*=\s*["']([^"']*)["']/i;
+const VIEW_HOST = /^https:\/\/[a-z0-9.-]+(?::\d+)?$/i;
+
+/** The hosts a view declares, or null when the page is not a view. */
+export function embedViewSources(html: string): string[] | null {
+  const meta = VIEW_META.exec(html);
+  if (!meta) return null;
+  const content = VIEW_CONTENT.exec(meta[0])?.[1] ?? "";
+  return content.split(/\s+/).filter((host) => VIEW_HOST.test(host)).slice(0, 8);
+}
+
+/** A view's response CSP: egress closed, resources only from its declared hosts. */
+export function embedViewResponseCsp(sources: readonly string[]): string {
+  const from = sources.join(" ");
+  return [
+    `sandbox ${EMBED_SANDBOX}`,
+    "default-src 'none'",
+    `script-src 'unsafe-inline' 'unsafe-eval' data: blob: ${from}`,
+    `style-src 'unsafe-inline' data: ${from}`,
+    `img-src data: blob: ${from}`,
+    `font-src data: ${from}`,
+    "media-src data: blob:",
+    "connect-src 'none'",
+    "worker-src blob:",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "manifest-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'self'",
+  ].join("; ");
+}
+
+/** The most a view may send at once, in text, structured data (as JSON) and files. */
+export const VIEW_SEND_MAX_TEXT = 20_000;
+export const VIEW_SEND_MAX_DATA = 256 * 1024;
+export const VIEW_SEND_MAX_FILES = 10;
+
 /** A fence larger than this stays code (and the Inbox refuses to serve it). */
 export const EMBED_MAX_BYTES = 512 * 1024;
 
@@ -141,7 +185,15 @@ export const EMBED_BOOTSTRAP = `(function () {
     if (e.source !== P) return;
     var d = e.data;
     if (d && d.pnEmbed === 1 && d.kind === "theme") apply(d);
+    if (d && d.pnEmbed === 1 && d.kind === "data") { viewData = d.data; for (var i = 0; i < viewFns.length; i++) { try { viewFns[i](viewData); } catch (x) {} } }
   });
+  var viewFns = [], viewData;
+  window.plannotator = {
+    send: function (text, data, files) {
+      post({ kind: "send", text: text == null ? "" : String(text), data: data === undefined ? null : data, files: files ? Array.prototype.slice.call(files) : [] });
+    },
+    onData: function (fn) { if (typeof fn !== "function") return; viewFns.push(fn); if (viewData !== undefined) fn(viewData); },
+  };
   var last = -1;
   var send = function () {
     var b = document.body;
@@ -253,7 +305,8 @@ export function embedThemeMessage(theme: EmbedTheme): { pnEmbed: 1; kind: "theme
 export type EmbedMessage =
   | { kind: "height"; height: number }
   | { kind: "link"; url: string }
-  | { kind: "escape" };
+  | { kind: "escape" }
+  | { kind: "send"; text: string; data: unknown; files: File[] };
 
 /**
  * A message from an embed, checked; null for anything else. The caller has
@@ -269,7 +322,24 @@ export function readEmbedMessage(data: unknown): EmbedMessage | null {
     return { kind: "link", url: m.url };
   }
   if (m.kind === "escape") return { kind: "escape" };
+  if (m.kind === "send" && typeof m.text === "string" && m.text.length <= VIEW_SEND_MAX_TEXT && Array.isArray(m.files) && m.files.length <= VIEW_SEND_MAX_FILES) {
+    const files = m.files.filter((f): f is File => typeof File !== "undefined" && f instanceof File);
+    if (files.length !== m.files.length) return null;
+    let size = 0;
+    try {
+      size = JSON.stringify(m.data ?? null).length;
+    } catch {
+      return null;
+    }
+    if (size > VIEW_SEND_MAX_DATA) return null;
+    return { kind: "send", text: m.text, data: m.data ?? null, files };
+  }
   return null;
+}
+
+/** A message the host sends a view: its live data. */
+export function embedDataMessage(data: unknown): { pnEmbed: 1; kind: "data"; data: unknown } {
+  return { pnEmbed: 1, kind: "data", data };
 }
 
 /** The id the Inbox gives an embed: the first 32 hex digits of the SHA-256 of its HTML. */
