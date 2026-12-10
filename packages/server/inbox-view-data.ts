@@ -8,6 +8,23 @@
  * an Inbox tool action, allowed only for the session that sent the message, and the data rides the store.
  */
 
+import { InboxError } from "@plannotator/shared/inbox/schema";
+import { VIEW_SEND_MAX_DATA } from "@plannotator/core/html-embed";
+
+/** A reply's `view_send` (`{ data }`), checked: any JSON value, at most VIEW_SEND_MAX_DATA bytes. */
+export function viewSendOf(value: unknown): { data: unknown } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new InboxError("validation_error", "view_send: { data }.", { field: "view_send" });
+  const data = (value as { data?: unknown }).data ?? null;
+  let size = 0;
+  try {
+    size = JSON.stringify(data).length;
+  } catch {
+    throw new InboxError("validation_error", "view_send.data: a JSON value.", { field: "view_send" });
+  }
+  if (size > VIEW_SEND_MAX_DATA) throw new InboxError("validation_error", `view_send.data: at most ${VIEW_SEND_MAX_DATA} bytes.`, { field: "view_send" });
+  return { data };
+}
+
 const PATH = /^\/api\/inbox\/messages\/([A-Za-z0-9_]+)\/view-data$/;
 const MAX_BYTES = 512 * 1024;
 

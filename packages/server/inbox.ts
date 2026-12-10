@@ -419,7 +419,7 @@ import { claimInboxStar, inboxStarAction } from "./inbox-star-ask";
 import { configLaunchShownStore, createLaunchSwitch, launchSwitchEndpointNow } from "@plannotator/shared/launch-switch";
 import { createInboxLaunchQueue } from "./inbox-launch-queue";
 import { createInboxEmbedPages, createInboxEmbeds } from "./inbox-embeds";
-import { createInboxViewData } from "./inbox-view-data";
+import { createInboxViewData, viewSendOf } from "./inbox-view-data";
 import { createInboxPages } from "./inbox-pages";
 import { createInboxFeedback, INBOX_FEEDBACK_PATH } from "./inbox-feedback";
 import { forgeCardRefResolver, resolveInboxCardRefs } from "./inbox-card-refs";
@@ -5476,6 +5476,8 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
       ...(fromCoordinator ? { moved: true as const, notice: fromCoordinator.notice, ...(fromCoordinator.lead ? { lead: fromCoordinator.lead } : {}) } : inboxNoticeOf(reply)),
       // The person's Re-ask (approval "inbox-reask"): the wake takes INBOX_REASK_INSTRUCTION.
       ...((reply.reask?.length ?? 0) > 0 ? { reask: true } : {}),
+      // Sent by a view (prototype): the wake says it came from a page, not typed (INBOX_VIEW_WAKE_INSTRUCTION).
+      ...(reply.view_send ? { view: true as const } : {}),
       // What the note lists (#2059): the wake names action items only when it lists some.
       ...(inboxReaskItemsOf(reply.reask) ? { reask_items: inboxReaskItemsOf(reply.reask) } : {}),
       // A note that lists one question or action item: the wake says it in the singular.
@@ -10156,6 +10158,8 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
                 sent_from: sentFromOf(req, via, body),
                 // Sent from the thread's canvas: what they drew or picked, read from the stored scene, or from the reply's
                 // own scene file when the save of it never landed (inbox-canvas.ts).
+                // Sent by a view in the replied-to message (prototype): its data, at most VIEW_SEND_MAX_DATA as JSON.
+                ...(body.view_send !== undefined && body.view_send !== null ? { view_send: viewSendOf(body.view_send) } : {}),
                 ...(body.sketch && canvasCap.on() ? (() => { const thread = store.message(messageId)?.thread_id; const sketch = thread ? canvas.replySketch(thread, body.sketch, attachments) : undefined; return sketch ? { sketch } : {}; })() : {}),
                 // A verdict on a review (Approve / Send feedback in the review's header): only while Code review is on.
                 ...(body.review_verdict !== undefined && body.review_verdict !== null

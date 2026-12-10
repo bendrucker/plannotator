@@ -609,6 +609,11 @@ export function inboxAgentName(author: { kind: string; host?: string | null; nam
  * What a reply sent from a thread's canvas carries for the agent: the canvas revision, whether the person sent a
  * drawing or picked part of the canvas to be worked on, and the text reading of those things (one line each).
  */
+/** Prototype (views): what a view in the message sent with the person's reply, apart from their words. */
+export interface InboxViewSend {
+  data: unknown;
+}
+
 export interface InboxReplySketch {
   kind: 'sketch' | 'selection';
   rev: number;
@@ -1072,6 +1077,8 @@ export interface InboxMessage {
   viewing?: InboxReplyViewing;
   /** On a person's reply sent from the thread's canvas (prototype): what they drew or selected, as the agent reads it. The body never holds it. */
   sketch?: InboxReplySketch;
+  /** On a reply a view in the replied-to message sent (prototype): its data. The body holds only the person's words. */
+  view_send?: InboxViewSend;
   /**
    * On a person's reply the store composed (`sendReply`): their own words as typed, apart from what the
    * Send added (the answers, the still-open line, the action items, the comments' feedback, a quote's lead). Stored

@@ -51,7 +51,7 @@ import { InboxError } from "@plannotator/shared/inbox/schema";
 import { inboxSearchBodyText, inboxSearchReplyText } from "@plannotator/shared/inbox/search";
 import type { InboxStore } from "@plannotator/shared/inbox/store";
 import { INBOX_TIDY_WITHDRAWN_HOST } from "@plannotator/shared/inbox/tidy";
-import { inboxSketchBlock, inboxViewingLine } from "@plannotator/shared/inbox/uploads";
+import { inboxSketchBlock, inboxViewSendBlock, inboxViewingLine } from "@plannotator/shared/inbox/uploads";
 import { reviewAnchorBlock, reviewAnchorPlace } from "@plannotator/core/review-threads";
 import type { AgentFile } from "./inbox-agent-files";
 import { inboxMessageForReader, type InboxSentFromReader } from "./inbox-sent-from-reader";
@@ -172,6 +172,8 @@ export interface AgentMessage {
   sent_from?: string;
   /** `inboxSketchBlock`, on a reply sent from the thread's canvas. */
   sketch?: string;
+  /** `inboxViewSendBlock`, on a reply a view sent (prototype). */
+  view?: string;
   review_comment?: string;
 }
 
@@ -225,6 +227,8 @@ export interface AgentMessageLine {
   sent_from?: string;
   /** `inboxSketchBlock`, on a reply sent from the thread's canvas. */
   sketch?: string;
+  /** `inboxViewSendBlock`, on a reply a view sent (prototype). */
+  view?: string;
   review_comment?: string;
   /** The sections a reply carries after its words (action items, feedback), named so the reader knows to expand it. */
   carries?: string[];
@@ -533,6 +537,7 @@ export function agentMessage(message: InboxMessageWire, form: AgentMessageForm =
     ...(message.rows_ask === true ? { rows_ask: true as const } : {}),
     ...(inboxViewingLine(message) ? { viewing: inboxViewingLine(message) } : {}),
     ...(inboxSentFromLine(message) ? { sent_from: inboxSentFromLine(message) } : {}),
+    ...(inboxViewSendBlock(message) ? { view: inboxViewSendBlock(message) } : {}),
     ...(inboxSketchBlock(message) ? { sketch: inboxSketchBlock(message) } : {}),
     ...(message.review_anchor ? { review_comment: reviewCommentText(message) } : {}),
   };
@@ -598,6 +603,7 @@ export function agentMessageLine(message: InboxMessageWire, caller: string | nul
     ...(message.board_request === true ? { board_request: true as const } : {}),
     ...(inboxViewingLine(message) ? { viewing: inboxViewingLine(message) } : {}),
     ...(inboxSentFromLine(message) ? { sent_from: inboxSentFromLine(message) } : {}),
+    ...(inboxViewSendBlock(message) ? { view: inboxViewSendBlock(message) } : {}),
     ...(inboxSketchBlock(message) ? { sketch: inboxSketchBlock(message) } : {}),
     ...(message.review_anchor ? { review_comment: reviewCommentLine(message) } : {}),
     ...(carriesOf(message).length > 0 ? { carries: carriesOf(message) } : {}),
@@ -860,6 +866,7 @@ export function messageLineText(line: AgentMessageLine, context: TranscriptConte
   if (carries?.length) mid.push(`with ${carries.join(", ")} (expand shows them)`);
   if (line.viewing) mid.push(line.viewing);
   if (line.sent_from) mid.push(line.sent_from);
+  if (line.view) mid.push(line.view);
   if (line.sketch) mid.push(line.sketch);
   if (line.review_comment) mid.push(line.review_comment);
   const tail: string[] = [];
@@ -912,6 +919,7 @@ export function messageText(message: AgentMessage, context: TranscriptContext): 
   const lines = [`[${head.join(" · ")}]`, message.body.trimEnd()];
   if (message.viewing) lines.push(message.viewing);
   if (message.sent_from) lines.push(message.sent_from);
+  if (message.view) lines.push(message.view);
   if (message.sketch) lines.push(message.sketch);
   if (message.review_comment) lines.push(message.review_comment);
   if (message.questions?.length) lines.push(`Questions: ${message.questions.map((q) => questionWords(q)).join("; ")}`);

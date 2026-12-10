@@ -34,7 +34,9 @@ import {
   EMBED_THEME_TOKENS,
   embedFragment,
   embedIdFromUrl,
+  EMBED_PORT_MESSAGE,
   embedDataMessage,
+  embedSentMessage,
   embedThemeMessage,
   embedViewSources,
   readEmbedMessage,
@@ -171,7 +173,7 @@ export function openEmbedLink(frame: HTMLIFrameElement, url: string): void {
  */
 export function useEmbedMessages(
   frameOf: () => HTMLIFrameElement | null,
-  handlers: { onHeight?: (height: number) => void; onEscape: (frame: HTMLIFrameElement | null) => void; onReady?: () => void; onSend?: (frame: HTMLIFrameElement, sent: { text: string; data: unknown; files: File[] }) => void },
+  handlers: { onHeight?: (height: number) => void; onEscape: (frame: HTMLIFrameElement | null) => void; onReady?: () => void },
 ): void {
   const frameOfRef = useRef(frameOf);
   frameOfRef.current = frameOf;
@@ -191,8 +193,7 @@ export function useEmbedMessages(
       }
       if (message.kind === 'height') handlersRef.current.onHeight?.(message.height);
       else if (message.kind === 'link') openEmbedLink(frame, message.url);
-      else if (message.kind === 'send') handlersRef.current.onSend?.(frame, message);
-      else handlersRef.current.onEscape(frame);
+      else if (message.kind === 'escape') handlersRef.current.onEscape(frame);
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -201,7 +202,8 @@ export function useEmbedMessages(
 
 /** A host's side of a view: a send the person made in it, and the data the agent keeps for it. */
 export interface HtmlEmbedView {
-  send(sent: { text: string; data: unknown; files: File[] }): Promise<void>;
+  /** Resolves with the reply's id once the Inbox has it. */
+  send(sent: { text: string; data: unknown; files: File[] }): Promise<{ id: string | null }>;
   subscribe(onData: (data: unknown) => void): () => void;
 }
 
@@ -241,26 +243,38 @@ function EmbedFrame({
   const [src] = useState(() => url + embedFragment(theme, mode));
   const handlers = useRef({ onLoaded });
   handlers.current = { onLoaded };
-  const [ready, setReady] = useState(false);
   const viewRef = useRef(view);
   viewRef.current = view;
-  const onSend = useCallback((frame: HTMLIFrameElement, sent: { text: string; data: unknown; files: File[] }) => {
-    if (!viewRef.current || !viewSendAllowed(frame)) return;
-    void viewRef.current.send(sent).catch(() => {});
-  }, []);
-  useEmbedMessages(() => ref.current, {
-    onHeight,
-    onEscape,
-    onReady: () => {
-      setReady(true);
-      onReady?.();
-    },
-    onSend,
-  });
+  // Prototype (views): the bridge's port, handed to the document of the frame's first load only.
+  const [port, setPort] = useState<MessagePort | null>(null);
+  const bridge = () => {
+    const frame = ref.current;
+    if (!viewRef.current || !frame?.contentWindow) return;
+    const channel = new MessageChannel();
+    channel.port1.onmessage = (event: MessageEvent) => {
+      const message = readEmbedMessage(event.data);
+      if (!message || message.kind !== 'send') {
+        const id = (event.data as { id?: unknown } | null)?.id;
+        if (typeof id === 'number') channel.port1.postMessage(embedSentMessage(id, { ok: false, reason: 'invalid' }));
+        return;
+      }
+      const answer = (outcome: Parameters<typeof embedSentMessage>[1]) => channel.port1.postMessage(embedSentMessage(message.id, outcome));
+      const host = viewRef.current;
+      if (!host || !viewSendAllowed(frame)) return answer({ ok: false, reason: 'no_gesture' });
+      host.send(message).then(
+        (sent) => answer({ ok: true, reply_id: sent.id }),
+        () => answer({ ok: false, reason: 'failed' }),
+      );
+    };
+    frame.contentWindow.postMessage(EMBED_PORT_MESSAGE, '*', [channel.port2]);
+    setPort(channel.port1);
+  };
+  useEffect(() => () => port?.close(), [port]);
+  useEmbedMessages(() => ref.current, { onHeight, onEscape, onReady });
   useEffect(() => {
-    if (!view || !ready) return;
-    return view.subscribe((data) => ref.current?.contentWindow?.postMessage(embedDataMessage(data), '*'));
-  }, [view, ready]);
+    if (!view || !port) return;
+    return view.subscribe((data) => port.postMessage(embedDataMessage(data)));
+  }, [view, port]);
 
   useEffect(() => {
     if (loaded.current) ref.current?.contentWindow?.postMessage(embedThemeMessage(theme), '*');
@@ -279,6 +293,7 @@ function EmbedFrame({
       onLoad={() => {
         if (loaded.current) return;
         loaded.current = true;
+        bridge();
         handlers.current.onLoaded?.();
       }}
       style={{

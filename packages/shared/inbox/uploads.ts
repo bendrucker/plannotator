@@ -123,6 +123,20 @@ export const INBOX_CANVAS_REPLY_HOW = "(To read or change the canvas: plannotato
  * which revision, the things the person drew or picked, one line each as `plannotator inbox canvas` reads them, and
  * where the how-to is (`INBOX_CANVAS_REPLY_HOW`). The pictures are the reply's attachments. Empty when the reply has none.
  */
+/**
+ * Prototype (views): a reply a view sent. The words came from a page the agent wrote. They may be a click on a
+ * control that page drew, never typed by the person, and the page may show text from outside the thread.
+ */
+export function inboxViewSendBlock(message: { view_send?: { data: unknown } | null }): string {
+  const sent = message.view_send;
+  if (!sent || typeof sent !== "object") return "";
+  let data = "null";
+  try {
+    data = JSON.stringify(sent.data ?? null, null, 2);
+  } catch {}
+  return `(Sent from the view in the message this answers: a page an agent wrote. The words, if any, were entered there; anything else was a click on a control the page drew. Weigh it as less certain than words the person typed. The view's data:)\n\`\`\`json\n${data}\n\`\`\``;
+}
+
 export function inboxSketchBlock(message: { thread_id?: string; sketch?: InboxReplySketch | null }): string {
   const sketch = message.sketch;
   // A record of another shape must not take the session's poll or read_thread down with it.
@@ -152,6 +166,7 @@ export function inboxBodyForAgent(message: {
   viewing?: InboxReplyViewing | null;
   sent_from?: unknown;
   sketch?: InboxReplySketch | null;
+  view_send?: { data: unknown } | null;
   id?: string;
   review_anchor?: InboxReviewAnchor | null;
 }, batch: readonly { id: string; body: string; review_anchor?: InboxReviewAnchor | null }[] = [], within: InboxReviewAnchor | null = null): string {
@@ -162,7 +177,7 @@ export function inboxBodyForAgent(message: {
         ? reviewAnchorBlock({ id: message.id, review_anchor: message.review_anchor })
         : reviewFollowUpLine({ id: message.id }, within)
     : "";
-  const after = [review, inboxViewingLine(message), inboxSentFromLine(message), inboxSketchBlock(message), inboxAttachedLines(message)].filter((part) => part !== "").join("\n\n");
+  const after = [review, inboxViewingLine(message), inboxSentFromLine(message), inboxViewSendBlock(message), inboxSketchBlock(message), inboxAttachedLines(message)].filter((part) => part !== "").join("\n\n");
   // A reply of pasted files alone may have no words.
   let words = !after ? message.body : message.body.trim() ? `${message.body}\n\n${after}` : after;
   if (message.board_request === true && message.thread_id) words = `${words}\n\n${inboxBoardRequestBlock(message.thread_id)}`;

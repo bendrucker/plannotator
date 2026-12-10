@@ -134,8 +134,9 @@ export function createInboxEmbeds(options: {
  * `inboxEmbedHeaders`, with only the cache line changed, because a restart
  * forgets the document (the embed's own is content-addressed).
  */
-export function inboxEmbedPageHeaders(framers: readonly string[] = NO_FRAME_ANCESTORS): Record<string, string> {
-  return { ...inboxEmbedHeaders(framers), "Cache-Control": "no-store" };
+export function inboxEmbedPageHeaders(framers: readonly string[] = NO_FRAME_ANCESTORS, page?: string): Record<string, string> {
+  // Prototype (views): an annotated view keeps the view's policy, so annotating it never opens egress.
+  return { ...inboxEmbedHeaders(framers, page === undefined ? null : embedViewSources(page)), "Cache-Control": "no-store" };
 }
 
 export function createInboxEmbedPages(options: {

@@ -181,16 +181,36 @@ export const EMBED_BOOTSTRAP = `(function () {
     if (m) { var t = JSON.parse(decodeURIComponent(m[1])); if (t && t.mode === "full") mode = "full"; apply(t); }
   } catch (e) {}
   root.setAttribute("data-pn-embed", mode);
+  // A view's bridge is the port the host hands this document once, at its first load: sends and live data go
+  // over it alone, so a document the frame navigates to later never has one. Ours is the first listener, and the
+  // handover never reaches the page's own.
+  var port = null, viewFns = [], viewData, sends = {}, sendSeq = 0;
+  var fail = function (reason) { var x = new Error(reason); x.reason = reason; return x; };
+  var onPort = function (ev) {
+    var m = ev.data;
+    if (!m || m.pnEmbed !== 1) return;
+    if (m.kind === "data") { viewData = m.data; for (var i = 0; i < viewFns.length; i++) { try { viewFns[i](viewData); } catch (x) {} } }
+    if (m.kind === "sent" && sends[m.id]) { var s = sends[m.id]; delete sends[m.id]; if (m.ok) s.resolve({ id: m.reply_id || null }); else s.reject(fail(String(m.reason || "failed"))); }
+  };
   addEventListener("message", function (e) {
     if (e.source !== P) return;
     var d = e.data;
+    if (d && d.pnEmbed === 1 && d.kind === "port") {
+      e.stopImmediatePropagation();
+      if (!port && e.ports && e.ports[0]) { port = e.ports[0]; port.onmessage = onPort; }
+      return;
+    }
     if (d && d.pnEmbed === 1 && d.kind === "theme") apply(d);
-    if (d && d.pnEmbed === 1 && d.kind === "data") { viewData = d.data; for (var i = 0; i < viewFns.length; i++) { try { viewFns[i](viewData); } catch (x) {} } }
   });
-  var viewFns = [], viewData;
   window.plannotator = {
     send: function (text, data, files) {
-      post({ kind: "send", text: text == null ? "" : String(text), data: data === undefined ? null : data, files: files ? Array.prototype.slice.call(files) : [] });
+      return new Promise(function (resolve, reject) {
+        if (!port) { reject(fail("no_bridge")); return; }
+        var id = ++sendSeq;
+        sends[id] = { resolve: resolve, reject: reject };
+        try { port.postMessage({ pnEmbed: 1, kind: "send", id: id, text: text == null ? "" : String(text), data: data === undefined ? null : data, files: files ? Array.prototype.slice.call(files) : [] }); }
+        catch (x) { delete sends[id]; reject(fail("not_cloneable")); }
+      });
     },
     onData: function (fn) { if (typeof fn !== "function") return; viewFns.push(fn); if (viewData !== undefined) fn(viewData); },
   };
@@ -306,7 +326,7 @@ export type EmbedMessage =
   | { kind: "height"; height: number }
   | { kind: "link"; url: string }
   | { kind: "escape" }
-  | { kind: "send"; text: string; data: unknown; files: File[] };
+  | { kind: "send"; id: number; text: string; data: unknown; files: File[] };
 
 /**
  * A message from an embed, checked; null for anything else. The caller has
@@ -332,9 +352,21 @@ export function readEmbedMessage(data: unknown): EmbedMessage | null {
       return null;
     }
     if (size > VIEW_SEND_MAX_DATA) return null;
-    return { kind: "send", text: m.text, data: m.data ?? null, files };
+    if (typeof m.id !== "number" || !Number.isInteger(m.id)) return null;
+    return { kind: "send", id: m.id, text: m.text, data: m.data ?? null, files };
   }
   return null;
+}
+
+/** Posted to a view's document at its first load, with the bridge's port as its transfer. */
+export const EMBED_PORT_MESSAGE = { pnEmbed: 1, kind: "port" } as const;
+
+/** The reason code a refused send rejects with in the page (`error.reason`). */
+export type ViewSendRefusal = "invalid" | "no_gesture" | "failed";
+
+/** The host's answer to one send over the bridge. */
+export function embedSentMessage(id: number, outcome: { ok: true; reply_id: string | null } | { ok: false; reason: ViewSendRefusal }) {
+  return { pnEmbed: 1 as const, kind: "sent" as const, id, ...outcome };
 }
 
 /** A message the host sends a view: its live data. */

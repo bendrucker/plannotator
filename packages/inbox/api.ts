@@ -1418,6 +1418,8 @@ export const inboxApi = {
       actions?: { message_id?: string; key: string }[];
       /** Files pasted into the reply box (upload ids): attachments on this reply. */
       uploads?: string[];
+      /** Sent by a view in the message (prototype): its data, which the agent reads apart from the words. */
+      view_send?: { data: unknown };
       /** The sessions the person tagged with `@` (approval "inbox-tag-agents"): each one gets this reply too. */
       tags?: { host?: string | null; session: string; label?: string; mode?: TagMode }[];
       /**
